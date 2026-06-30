@@ -1,0 +1,140 @@
+#!/usr/bin/env sh
+set -eu
+
+state_dir="${LEARNING_SIDECAR_DIR:-.learning-sidecar}"
+profile="$state_dir/learner-profile.md"
+log="$state_dir/teaching-log.md"
+cycle="$state_dir/cycle-notes.md"
+
+usage() {
+  cat <<'USAGE'
+Usage:
+  learning-sidecar teach --host codex|orca|claude|generic --topic TEXT [--watch FILE]...
+  learning-sidecar reflect --liked TEXT --disliked TEXT [--depth terse|balanced|deep]
+  learning-sidecar profile
+USAGE
+}
+
+ensure_state() {
+  mkdir -p "$state_dir"
+  [ -f "$profile" ] || cat > "$profile" <<'PROFILE'
+# Learner Profile
+
+## Known
+
+- GitHub PRs: unknown
+- branches: unknown
+- tests/checks: unknown
+- side chats: unknown
+
+## Preferences
+
+- explanation depth: balanced
+- examples: unknown
+- tone: direct
+
+## Avoid Re-explaining
+
+- none yet
+
+## Watch For
+
+- too much detail
+- too little context
+- unexplained jargon
+PROFILE
+  [ -f "$log" ] || printf '# Teaching Log\n' > "$log"
+  [ -f "$cycle" ] || printf '# Cycle Notes\n' > "$cycle"
+}
+
+append_log() {
+  ensure_state
+  {
+    printf '\n## %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+    printf '%s\n' "$1"
+  } >> "$log"
+}
+
+watch_summary() {
+  for file in "$@"; do
+    [ -f "$file" ] || continue
+    printf '\nWatched file: %s\n' "$file"
+    sed -n '1,80p' "$file"
+  done
+}
+
+side_command() {
+  host="$1"
+  prompt="$2"
+  case "$host" in
+    codex|orca) printf '/side %s\n' "$prompt" ;;
+    claude|claude-code) printf '/btw %s\n' "$prompt" ;;
+    *) printf '%s\n' "$prompt" ;;
+  esac
+}
+
+teach() {
+  host=generic
+  topic=
+  watches=
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --host) host="$2"; shift 2 ;;
+      --topic) topic="$2"; shift 2 ;;
+      --watch) watches="${watches}${watches:+
+}$2"; shift 2 ;;
+      -h|--help) usage; return 0 ;;
+      *) printf 'unknown option: %s\n' "$1" >&2; return 2 ;;
+    esac
+  done
+  [ -n "$topic" ] || { printf 'missing --topic\n' >&2; return 2; }
+  ensure_state
+  tmp="$state_dir/watch.$$"
+  : > "$tmp"
+  if [ -n "$watches" ]; then
+    printf '%s\n' "$watches" | while IFS= read -r file; do [ -n "$file" ] && watch_summary "$file" >> "$tmp"; done
+  fi
+  prompt="Teach this in a side chat without blocking the main worker. Topic: $topic. Use the learner profile at $profile. Check the watched-file context if provided. Explain what the worker is doing, why it matters, and one term the user may want to learn. Keep it matched to the user's known level. End by asking whether the level was too basic, right, or too technical."
+  if [ -s "$tmp" ]; then
+    prompt="$prompt Watched context: $(tr '\n' ' ' < "$tmp" | sed 's/  */ /g' | cut -c 1-1200)"
+  fi
+  rm -f "$tmp"
+  append_log "host=$host topic=$topic"
+  side_command "$host" "$prompt"
+}
+
+reflect() {
+  liked=
+  disliked=
+  depth=
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --liked) liked="$2"; shift 2 ;;
+      --disliked) disliked="$2"; shift 2 ;;
+      --depth) depth="$2"; shift 2 ;;
+      -h|--help) usage; return 0 ;;
+      *) printf 'unknown option: %s\n' "$1" >&2; return 2 ;;
+    esac
+  done
+  ensure_state
+  {
+    printf '\n## Reflection %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+    [ -n "$liked" ] && printf 'Liked: %s\n' "$liked"
+    [ -n "$disliked" ] && printf 'Disliked: %s\n' "$disliked"
+    [ -n "$depth" ] && printf 'Depth: %s\n' "$depth"
+  } >> "$cycle"
+  if [ -n "$depth" ]; then
+    tmp="$profile.$$"
+    awk -v depth="$depth" 'BEGIN{done=0} /- explanation depth:/ {print "- explanation depth: " depth; done=1; next} {print} END{if(!done) print "- explanation depth: " depth}' "$profile" > "$tmp"
+    mv "$tmp" "$profile"
+  fi
+  printf 'reflection recorded: %s\n' "$cycle"
+}
+
+case "${1:-}" in
+  teach) shift; teach "$@" ;;
+  reflect) shift; reflect "$@" ;;
+  profile) ensure_state; cat "$profile" ;;
+  -h|--help|help|"") usage ;;
+  *) printf 'unknown command: %s\n' "$1" >&2; usage >&2; exit 2 ;;
+esac

@@ -1,0 +1,15 @@
+{
+  "id": "learning-sidecar",
+  "name": "Learning Sidecar",
+  "repo": "https://github.com/henryvn27/learning-sidecar",
+  "description": "Teaching sidecar that explains worker actions in a side chat, tracks learner profile files, and adapts explanation depth over time.",
+  "category": "learning",
+  "install": {
+    "git": "git clone https://github.com/henryvn27/learning-sidecar.git"
+  },
+  "verify": "ruby scripts/verify.rb",
+  "dependencies": [],
+  "conflicts": [],
+  "provides": ["side-chat-teaching", "learner-profile", "cycle-reflection", "host-routing"],
+  "license": "MIT"
+}
